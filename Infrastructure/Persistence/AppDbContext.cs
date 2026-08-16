@@ -20,15 +20,18 @@ public class AppDbContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>, I
     }
 
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<UserInvitation> UserInvitations => Set<UserInvitation>();
+    public DbSet<UserInvitationRole> UserInvitationRoles => Set<UserInvitationRole>();
+
 
     public override async Task<int> SaveChangesAsync(
-        CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default)
     {
-        var result = await base.SaveChangesAsync(cancellationToken);
-
         await _domainEventDispatcher.DispatchEventsAsync(this);
 
-        return result;
+        return await base.SaveChangesAsync(cancellationToken);
     }
 
     protected override void OnModelCreating(

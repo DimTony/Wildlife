@@ -1,3 +1,4 @@
+using Application.Helper;
 using Application.Interfaces;
 using Domain.Common;
 using Domain.Entities;
@@ -9,14 +10,14 @@ public sealed class AuditBehavior<TRequest, TResponse>
     where TRequest : ICommand<TResponse>
 {
     private readonly IAuditLogRepository _auditRepository;
-    private readonly IUserContext _userContext;
+    private readonly ICurrentUser _currentUser;
 
     public AuditBehavior(
         IAuditLogRepository auditRepository,
-        IUserContext userContext)
+        ICurrentUser currentUser)
     {
         _auditRepository = auditRepository;
-        _userContext = userContext;
+        _currentUser = currentUser;
     }
 
     public async Task<TResponse> Handle(
@@ -68,15 +69,16 @@ public sealed class AuditBehavior<TRequest, TResponse>
         return new AuditLog
         {
             //Id = Guid.NewGuid(),
-            UserId = _userContext.UserId,
+            UserId = _currentUser.UserId,
             Action = typeof(TRequest).Name,
             EntityName = auditable?.EntityName,
             EntityId = auditable?.EntityId,
-            Payload = JsonSerializer.Serialize(request),
+            Payload = AuditSerializer.Serialize(request),
+            //Payload = JsonSerializer.Serialize(request),
             OccurredOnUtc = DateTime.UtcNow,
             Outcome = outcome,
             ErrorMessage = error,
-            IpAddress = _userContext.IpAddress
+            IpAddress = _currentUser.IpAddress
         };
     }
 }

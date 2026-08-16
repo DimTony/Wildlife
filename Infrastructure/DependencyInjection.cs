@@ -1,18 +1,23 @@
 ﻿using Application.Behaviors;
 using Application.Features.Auth.Commands;
 using Application.Interfaces;
+using Application.Options;
 using Domain.Entities;
 using Hangfire;
 using Hangfire.SqlServer;
+using Infrastructure.BackgroundJobs;
 using Infrastructure.Persistence;
 using Infrastructure.Persistence.Repositories;
+using Infrastructure.Persistence.Seeder;
 using Infrastructure.Services;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Infrastructure;
 
@@ -37,6 +42,14 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         // ========= IDENTITY =========
+
+        services
+            .AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection("Jwt"))
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.SigningKey),
+                "JWT SigningKey must be configured.")
+            .ValidateOnStart();
 
         services
             .AddIdentityCore<User>(options =>
@@ -117,19 +130,53 @@ public static class DependencyInjection
          typeof(IPipelineBehavior<,>),
          typeof(AuditBehavior<,>));
 
+        // ========= EMAIL =========
+
+        services.AddOptions<EmailOptions>()
+            .Bind(configuration.GetSection(EmailOptions.SectionName))
+            .Validate(
+                options => Enum.IsDefined(options.Provider),
+                "Invalid email provider configured.")
+            .ValidateOnStart();
+
+        services.AddKeyedScoped<IEmailService, GmailService>(
+            "Gmail");
+
+        //services.AddKeyedScoped<IEmailSender, SendGridEmailSender>(
+        //    "SendGrid");
+
+        services.AddScoped<IEmailService>(sp =>
+        {
+            var options =
+                sp.GetRequiredService<IOptions<EmailOptions>>().Value;
+
+            return sp.GetRequiredKeyedService<IEmailService>(
+                options.Provider.ToString());
+        });
+
         // ========= REPOSITORIES =========
 
 
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<IOutboxMessageRepository, OutboxMessageRepository>();
+        services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IInvitationRepository, InvitationRepository>();
 
         // ======== SERVICES =========
 
         services.AddHttpContextAccessor();
 
+        services.AddScoped<MessageOutboxProcessor>();
+        services.AddScoped<Bootstrapper>();
+        services.AddScoped<RoleSeeder>();
+        services.AddScoped<AdminSeeder>();
+        services.AddScoped<IJwtService, JwtService>();
+        services.AddScoped<IPermissionService, PermissionService>();
+        services.AddScoped<IInvitationTokenService, InvitationTokenService>();
         services.AddScoped<IRateLimitAuditService, RateLimitAuditService>();
-
+        services.AddScoped<IEmailTemplateFactory, EmailTemplateFactory>();
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
-        services.AddScoped<IUserContext, UserContext>();
+        services.AddScoped<ICurrentUser, CurrentUser>();
 
 
         return services;

@@ -3,7 +3,12 @@ using MediatR;
 
 namespace Domain.Events;
 
-public record UserCreatedEvent(
+public sealed record UserCreatedEvent(
     Guid UserId,
-    DateTime OccurredOn)
-    : IDomainEvent, INotification;
+    string Email,
+    string FirstName)
+    : IDomainEvent, INotification
+{
+    public DateTime OccurredOn { get; } =
+        DateTime.UtcNow;
+}

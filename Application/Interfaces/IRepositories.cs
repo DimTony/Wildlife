@@ -14,24 +14,24 @@ public interface IRepository<TEntity>
         CancellationToken cancellationToken = default);
 }
 
+public interface IInvitationRepository : IRepository<UserInvitation>
+{
+    Task<UserInvitation?> GetByTokenHash(
+        string tokenHash,
+        CancellationToken cancellationToken = default);
+}
+public interface IOutboxMessageRepository : IRepository<OutboxMessage>
+{
+    Task<IReadOnlyList<OutboxMessage>> GetDueMessages(
+        int batchSize,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IRefreshTokenRepository : IRepository<RefreshToken>
+{
+}
+
 public interface IUserRepository : IRepository<User>
 {
-    //Task<User?> GetByIdAsync(
-    //    Guid id,
-    //    CancellationToken cancellationToken = default);
-
-    //Task<User?> GetByEmailAsync(
-    //    string email,
-    //    CancellationToken cancellationToken = default);
-
-    //Task<bool> ExistsByEmailAsync(
-    //    string email,
-    //    CancellationToken cancellationToken = default);
-
-    //void Add(User user);
-
-    //void Remove(User user);
-    //void Add(User user);
-
-    //void Remove(User user);
 }

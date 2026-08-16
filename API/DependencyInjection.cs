@@ -1,9 +1,13 @@
 using API.Extensions;
 using Application.Options;
 using Domain.Common;
+using Domain.Constants;
 using Domain.Entities;
 using Hangfire;
+using Infrastructure.Authorization;
+using Infrastructure.BackgroundJobs;
 using Infrastructure.Persistence;
+using Infrastructure.Persistence.Seeder;
 using Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -26,15 +30,6 @@ namespace API;
 
 public static class DependencyInjection
 {
-    public const string NewsletterRead = "NewsletterRead";
-    public const string NewsletterManagement = "NewsletterManagement";
-    public const string NewsletterSend = "NewsletterSend";
-
-    public const string SubscriberRead = "SubscriberRead";
-    public const string SubscriberManagement = "SubscriberManagement";
-
-    public const string SystemAdministration = "SystemAdministration";
-
 public static IServiceCollection AddApi(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -149,7 +144,7 @@ public static IServiceCollection AddApi(
         // ======== Authentication =================
 
         var jwtKey =
-            configuration["Jwt:Key"]
+            configuration["Jwt:SigningKey"]
             ?? throw new InvalidOperationException(
                 "JWT signing key is not configured.");
 
@@ -198,63 +193,113 @@ public static IServiceCollection AddApi(
         services.AddAuthorization(options =>
         {
             options.AddPolicy(
-                NewsletterRead,
+                "AccessToken",
                 policy =>
                 {
                     policy.RequireAuthenticatedUser();
-                    policy.RequireRole(
-                        Roles.Admin,
-                        Roles.NewsletterManager);
+
+                    policy.RequireClaim(
+                        "token_type",
+                        "access");
                 });
 
             options.AddPolicy(
-                NewsletterManagement,
+                "OnboardingToken",
                 policy =>
                 {
                     policy.RequireAuthenticatedUser();
-                    policy.RequireRole(
-                        Roles.Admin,
-                        Roles.NewsletterManager);
+
+                    policy.RequireClaim(
+                        "token_type",
+                        "onboarding");
                 });
 
             options.AddPolicy(
-                NewsletterSend,
+                "PendingPasswordChange",
                 policy =>
                 {
-                    policy.RequireAuthenticatedUser();
-                    policy.RequireRole(
-                        Roles.Admin,
-                        Roles.NewsletterManager);
+                    policy.RequireClaim(
+                        "token_type",
+                        "onboarding");
+
+                    policy.RequireClaim(
+                        "onboarding_step",
+                        "PendingPasswordChange");
                 });
 
             options.AddPolicy(
-                SubscriberRead,
+                "PendingMfaSetup",
                 policy =>
                 {
-                    policy.RequireAuthenticatedUser();
-                    policy.RequireRole(
-                        Roles.Admin,
-                        Roles.SubscriberManager);
+                    policy.RequireClaim(
+                        "token_type",
+                        "onboarding");
+
+                    policy.RequireClaim(
+                        "onboarding_step",
+                        "PendingMfaSetup");
                 });
 
             options.AddPolicy(
-                SubscriberManagement,
+                Roles.SuperAdmin,
                 policy =>
                 {
-                    policy.RequireAuthenticatedUser();
+                    policy.RequireClaim(
+                        "token_type",
+                        "access");
+
                     policy.RequireRole(
-                        Roles.Admin,
-                        Roles.SubscriberManager);
+                        Roles.SuperAdmin);
                 });
 
             options.AddPolicy(
-                SystemAdministration,
+                Permissions.UsersInvite,
                 policy =>
                 {
                     policy.RequireAuthenticatedUser();
-                    policy.RequireRole(Roles.Admin);
+
+                    policy.AddRequirements(
+                        new PermissionRequirement(
+                            Permissions.UsersInvite));
+                });
+
+            options.AddPolicy(
+                Permissions.UsersInviteOperationsOfficer,
+                policy =>
+                {
+                    policy.RequireAuthenticatedUser();
+
+                    policy.AddRequirements(
+                        new PermissionRequirement(
+                            Permissions.UsersInviteOperationsOfficer));
+                });
+
+            options.AddPolicy(
+                Permissions.UsersInviteExpeditionManager,
+                policy =>
+                {
+                    policy.RequireAuthenticatedUser();
+
+                    policy.AddRequirements(
+                        new PermissionRequirement(
+                            Permissions.UsersInviteExpeditionManager));
+                });
+
+            options.AddPolicy(
+                Permissions.CreateExpedition,
+                policy =>
+                {
+                    policy.RequireAuthenticatedUser();
+
+                    policy.AddRequirements(
+                        new PermissionRequirement(
+                            Permissions.CreateExpedition));
                 });
         });
+
+        services.AddSingleton<
+            IAuthorizationHandler,
+            PermissionAuthorizationHandler>();
 
         // ======== OpenTelemetry =================
 
@@ -288,6 +333,40 @@ public static IServiceCollection AddApi(
     }
 
 
+    public static void RegisterRecurringJobs(
+    this IApplicationBuilder app)
+    {
+        //var options = app.ApplicationServices
+        //    .GetRequiredService<IOptions<NewsletterOptions>>()
+        //    .Value;
+
+        RecurringJob.AddOrUpdate<MessageOutboxProcessor>(
+            "process-outbox",
+            processor => processor.Process(CancellationToken.None),
+            "* * * * *");
+    }
+
+    public static async Task ApplyMigrationsAndSeeder(
+        this WebApplication app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+
+        var dbContext = scope.ServiceProvider
+            .GetRequiredService<AppDbContext>();
+
+        if (app.Environment.IsDevelopment())
+        {
+            await dbContext.Database.MigrateAsync();
+        }
+
+        var bootstrapper =
+            scope.ServiceProvider
+                .GetRequiredService<Bootstrapper>();
+
+        await bootstrapper.Run();
+    }
+
+
     public static WebApplication UseApi(
         this WebApplication app)
     {
@@ -306,29 +385,11 @@ public static IServiceCollection AddApi(
 
         app.UseHangfireDashboard("/hangfire");
 
-        //app.RegisterRecurringJobs();
+        app.RegisterRecurringJobs();
 
         app.MapControllers();
 
         return app;
-    }
-
-    public static async Task ApplyMigrationsAndSeeder(
-        this WebApplication app)
-    {
-        await using var scope = app.Services.CreateAsyncScope();
-
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<AppDbContext>();
-
-        if (app.Environment.IsDevelopment())
-        {
-            await dbContext.Database.MigrateAsync();
-        }
-
-        //await IdentitySeeder.SeedAsync(
-        //    scope.ServiceProvider,
-        //    app.Configuration);
     }
 
 }
